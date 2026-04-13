@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NIDS Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --hover:#1c2128; }
+  .light { --bg:#f6f8fa; --card:#ffffff; --border:#d0d7de; --text:#1f2328; --muted:#57606a; --hover:#f3f4f6; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:'Segoe UI',Arial,sans-serif; background:var(--bg); color:var(--text); transition:0.3s; }
+  header { background:var(--card); border-bottom:1px solid var(--border); padding:16px 30px; display:flex; align-items:center; justify-content:space-between; }
+  header h1 { font-size:1.3em; color:#58a6ff; }
+  header span { font-size:0.85em; color:var(--muted); }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button { padding:8px 16px; border-radius:6px; border:none; cursor:pointer; font-size:0.85em; font-weight:bold; }
+  .btn-start  { background:#238636; color:#fff; }
+  .btn-stop   { background:#da3633; color:#fff; }
+  .btn-reset  { background:#30363d; color:#e6edf3; }
+  .btn-export { background:#1f6feb; color:#fff; }
+  .btn-theme  { background:var(--border); color:var(--text); }
+  .main { padding:24px 30px; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; text-align:center; }
+  .card .num { font-size:2.2em; font-weight:bold; margin-bottom:4px; }
+  .card .lbl { font-size:0.85em; color:var(--muted); }
+  .blue{color:#58a6ff} .red{color:#f85149} .green{color:#3fb950} .yellow{color:#d29922}
+  .charts { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:24px; }
+  .chart-box { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; }
+  .chart-box h3 { font-size:0.95em; color:var(--muted); margin-bottom:16px; }
+  .sim-feed { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:20px; margin-bottom:24px; }
+  .sim-feed h3 { font-size:0.95em; color:var(--muted); margin-bottom:12px; }
+  .feed-list { max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; }
+  .feed-item { display:flex; gap:12px; align-items:center; padding:8px 12px; border-radius:6px; font-size:0.88em; animation:fadein 0.4s ease; }
+  .feed-attack { background:#f8514915; border-left:3px solid #f85149; }
+  .feed-normal { background:#3fb95015; border-left:3px solid #3fb950; }
+  @keyframes fadein { from{opacity:0;transform:translateY(-6px)} to{opacity:1;transform:translateY(0)} }
+  .feed-time { color:var(--muted); min-width:80px; }
+  .feed-badge-a { color:#f85149; font-weight:bold; }
+  .feed-badge-n { color:#3fb950; font-weight:bold; }
+  .filter-bar { display:flex; gap:10px; align-items:center; margin-bottom:16px; flex-wrap:wrap; }
+  .filter-bar select, .filter-bar input {
+    padding:7px 12px; border-radius:6px; border:1px solid var(--border);
+    background:var(--card); color:var(--text); font-size:0.85em;
+  }
+  table { width:100%; border-collapse:collapse; background:var(--card); border-radius:10px; overflow:hidden; border:1px solid var(--border); }
+  th { background:var(--hover); padding:12px 16px; font-size:0.85em; color:var(--muted); text-align:left; }
+  td { padding:10px 16px; border-bottom:1px solid var(--border); font-size:0.9em; }
+  tr:last-child td { border-bottom:none; }
+  tr:hover td { background:var(--hover); }
+  .badge-attack { background:#f8514920; color:#f85149; padding:3px 10px; border-radius:20px; font-size:0.82em; }
+  .badge-normal { background:#3fb95020; color:#3fb950; padding:3px 10px; border-radius:20px; font-size:0.82em; }
+  .conf-bar  { background:var(--border); border-radius:4px; height:6px; margin-top:4px; }
+  .conf-fill { height:6px; border-radius:4px; }
+  .table-wrap { max-height:400px; overflow-y:auto; }
+  .status-dot { width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; }
+  .dot-live { background:#3fb950; animation:pulse 1.2s infinite; }
+  .dot-off  { background:#8b949e; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:center;gap:12px">
+    <span style="font-size:1.5em">🛡️</span>
+    <div>
+      <h1>NIDS — Network Intrusion Detection System</h1>
+      <span id="timestamp">Loading...</span>
+    </div>
+  </div>
+  <div class="controls">
+    <span id="sim-status"><span class="status-dot dot-off"></span>Simulation OFF</span>
+    <button class="btn-start"  onclick="startSim()">▶ Start</button>
+    <button class="btn-stop"   onclick="stopSim()">■ Stop</button>
+    <button class="btn-reset"  onclick="resetSim()">↺ Reset</button>
+    <button class="btn-export" onclick="exportCSV()">⬇ Export CSV</button>
+    <button class="btn-theme"  onclick="toggleTheme()">🌙 Theme</button>
+  </div>
+</header>
+
+<div class="main">
+  <div class="stats">
+    <div class="card"><div class="num blue"   id="s-total">—</div><div class="lbl">Total Analyzed</div></div>
+    <div class="card"><div class="num red"    id="s-attack">—</div><div class="lbl">Attacks Detected</div></div>
+    <div class="card"><div class="num green"  id="s-normal">—</div><div class="lbl">Normal Traffic</div></div>
+    <div class="card"><div class="num yellow" id="s-rate">—</div><div class="lbl">Attack Rate</div></div>
+  </div>
+
+  <div class="charts">
+    <div class="chart-box"><h3>Traffic Distribution</h3><canvas id="donutChart" height="200"></canvas></div>
+    <div class="chart-box"><h3>Attack Categories</h3><canvas id="barChart" height="200"></canvas></div>
+  </div>
+
+  <div class="sim-feed">
+    <h3>⚡ Live Simulation Feed</h3>
+    <div class="feed-list" id="feed"></div>
+  </div>
+
+  <div class="filter-bar">
+    <label style="color:var(--muted);font-size:0.85em">Filter:</label>
+    <select id="filter-pred" onchange="applyFilter()">
+      <option value="all">All Predictions</option>
+      <option value="ATTACK">Attacks Only</option>
+      <option value="NORMAL">Normal Only</option>
+    </select>
+    <select id="filter-cat" onchange="applyFilter()">
+      <option value="all">All Categories</option>
+      <option value="DoS">DoS</option>
+      <option value="Probe">Probe</option>
+      <option value="R2L">R2L</option>
+      <option value="U2R">U2R</option>
+      <option value="Unknown">Unknown</option>
+    </select>
+    <input id="filter-search" type="text" placeholder="Search label..." oninput="applyFilter()">
+    <span id="filter-count" style="color:var(--muted);font-size:0.85em"></span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Prediction</th><th>True Label</th><th>Category</th><th>Confidence</th></tr></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let donutChart, barChart, simTimer = null, allData = [];
+
+function initCharts() {
+  donutChart = new Chart(document.getElementById('donutChart'), {
+    type: 'doughnut',
+    data: { labels:['Normal','Attack'], datasets:[{ data:[0,0], backgroundColor:['#3fb950','#f85149'], borderWidth:0 }] },
+    options: { plugins:{ legend:{ labels:{ color:'#e6edf3' } } }, cutout:'65%' }
+  });
+  barChart = new Chart(document.getElementById('barChart'), {
+    type: 'bar',
+    data: { labels:[], datasets:[{ label:'Count', data:[], backgroundColor:['#f85149','#d29922','#58a6ff','#bc8cff'], borderRadius:6 }] },
+    options: {
+      plugins:{ legend:{ display:false } },
+      scales:{
+        x:{ ticks:{ color:'#8b949e' }, grid:{ color:'#30363d' } },
+        y:{ ticks:{ color:'#8b949e' }, grid:{ color:'#30363d' } }
+      }
+    }
+  });
+}
+
+function updateCharts(data) {
+  const s = data.summary;
+  donutChart.data.datasets[0].data = [s.normals, s.attacks];
+  donutChart.update();
+  const cats = {};
+  data.results.forEach(r => {
+    if (r.prediction==='ATTACK' && r.category!=='-')
+      cats[r.category] = (cats[r.category]||0)+1;
+  });
+  barChart.data.labels = Object.keys(cats);
+  barChart.data.datasets[0].data = Object.values(cats);
+  barChart.update();
+}
+
+function renderTable(rows) {
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = '';
+  rows.forEach(r => {
+    const badge = r.prediction==='ATTACK'
+      ? '<span class="badge-attack">⚠ ATTACK</span>'
+      : '<span class="badge-normal">✓ NORMAL</span>';
+    const fc = r.confidence>=90?'#3fb950':r.confidence>=60?'#d29922':'#f85149';
+    tbody.innerHTML += `<tr>
+      <td style="color:var(--muted)">${r.id}</td><td>${badge}</td>
+      <td>${r.true_label}</td><td style="color:var(--muted)">${r.category}</td>
+      <td>${r.confidence}%<div class="conf-bar"><div class="conf-fill" style="width:${r.confidence}%;background:${fc}"></div></div></td>
+    </tr>`;
+  });
+  document.getElementById('filter-count').textContent = `Showing ${rows.length} records`;
+}
+
+function applyFilter() {
+  const pred   = document.getElementById('filter-pred').value;
+  const cat    = document.getElementById('filter-cat').value;
+  const search = document.getElementById('filter-search').value.toLowerCase();
+  const filtered = allData.filter(r => {
+    if (pred !== 'all' && r.prediction !== pred) return false;
+    if (cat  !== 'all' && r.category   !== cat)  return false;
+    if (search && !r.true_label.toLowerCase().includes(search)) return false;
+    return true;
+  });
+  renderTable(filtered);
+}
+
+function loadTable() {
+  fetch('/api/data').then(r=>r.json()).then(data => {
+    allData = data.results;
+    const s = data.summary;
+    document.getElementById('s-total').textContent  = s.total;
+    document.getElementById('s-attack').textContent = s.attacks;
+    document.getElementById('s-normal').textContent = s.normals;
+    document.getElementById('s-rate').textContent   = ((s.attacks/s.total)*100).toFixed(1)+'%';
+    document.getElementById('timestamp').textContent = 'Last updated: '+new Date().toLocaleTimeString();
+    updateCharts(data);
+    applyFilter();
+  });
+}
+
+function addFeedItem(r) {
+  const feed  = document.getElementById('feed');
+  const isAtk = r.prediction==='ATTACK';
+  const div   = document.createElement('div');
+  div.className = 'feed-item '+(isAtk?'feed-attack':'feed-normal');
+  div.innerHTML = `
+    <span class="feed-time">${new Date().toLocaleTimeString()}</span>
+    <span class="${isAtk?'feed-badge-a':'feed-badge-n'}">${isAtk?'⚠ ATTACK':'✓ NORMAL'}</span>
+    <span>${r.true_label}</span>
+    <span style="color:var(--muted)">${r.category}</span>
+    <span style="margin-left:auto">${r.confidence}%</span>`;
+  feed.prepend(div);
+  if (feed.children.length > 30) feed.lastChild.remove();
+}
+
+function startSim() {
+  if (simTimer) return;
+  document.getElementById('sim-status').innerHTML = '<span class="status-dot dot-live"></span>Simulation LIVE';
+  simTimer = setInterval(() => {
+    fetch('/api/simulate').then(r=>r.json()).then(r => {
+      addFeedItem(r);
+      fetch('/api/stats').then(r=>r.json()).then(s => {
+        document.getElementById('s-total').textContent  = s.total;
+        document.getElementById('s-attack').textContent = s.attacks;
+        document.getElementById('s-normal').textContent = s.normals;
+        document.getElementById('s-rate').textContent   = s.rate+'%';
+        donutChart.data.datasets[0].data = [s.normals, s.attacks];
+        donutChart.update();
+      });
+    });
+  }, 800);
+}
+
+function stopSim() {
+  clearInterval(simTimer); simTimer = null;
+  document.getElementById('sim-status').innerHTML = '<span class="status-dot dot-off"></span>Simulation OFF';
+}
+
+function resetSim() {
+  stopSim();
+  fetch('/api/reset');
+  document.getElementById('feed').innerHTML = '';
+  loadTable();
+}
+
+function exportCSV() {
+  const pred   = document.getElementById('filter-pred').value;
+  const cat    = document.getElementById('filter-cat').value;
+  const search = document.getElementById('filter-search').value.toLowerCase();
+  const rows   = allData.filter(r => {
+    if (pred !== 'all' && r.prediction !== pred) return false;
+    if (cat  !== 'all' && r.category   !== cat)  return false;
+    if (search && !r.true_label.toLowerCase().includes(search)) return false;
+    return true;
+  });
+  const csv  = ['id,prediction,true_label,category,confidence']
+    .concat(rows.map(r => `${r.id},${r.prediction},${r.true_label},${r.category},${r.confidence}`))
+    .join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const a    = document.createElement('a');
+  a.href     = URL.createObjectURL(blob);
+  a.download = 'nids_alerts.csv';
+  a.click();
+}
+
+function toggleTheme() {
+  document.body.classList.toggle('light');
+}
+
+initCharts();
+loadTable();
+</script>
+</body>
+</html>
